@@ -3,7 +3,7 @@
 # Được chủ máy tự cài và cho phép. Không giao diện; xem README.md cùng thư mục để biết chi tiết.
 # Không giả định phần cứng cụ thể: CPU dùng tỉ lệ % luồng (xmrig tự chọn lõi), GPU để SRBMiner-MULTI
 # tự dò loại card (CUDA/ROCm/Level Zero) và thuật toán; không ép cứng mẫu card nào.
-import json, os, re, subprocess, time, secrets, signal, sys, urllib.request
+import json, os, re, shutil, socket, subprocess, time, secrets, signal, sys, urllib.request
 
 HOME = os.path.expanduser('~')
 BASE = os.path.join(HOME, '.compute-sched')
@@ -23,7 +23,7 @@ def load_env():
     return env
 
 ENV = load_env()
-TAG = ENV.get('WORKER_TAG') or os.environ.get('WORKER_TAG') or subprocess.run(['hostname', '-s'], capture_output=True, text=True).stdout.strip() or 'may'
+TAG = ENV.get('WORKER_TAG') or os.environ.get('WORKER_TAG') or socket.gethostname().split('.')[0] or 'may'
 KRYPTEX_USER = ENV.get('KRYPTEX_USER') or os.environ.get('KRYPTEX_USER', 'krxYZDGZ8P')
 GPU_PL_MID = ENV.get('GPU_PL_MID')    # watt — mức "Khá mạnh" (~75% khoảng công suất của card), tính lúc cài, rỗng nếu không chỉnh được
 GPU_PL_MAX = ENV.get('GPU_PL_MAX')    # watt — mức mặc định của card, trả lại khi nhường GPU cho việc khác
@@ -124,9 +124,13 @@ gpu_backoff_until = 0.0
 def set_power_limit(watts):
     if not watts:
         return
+    smi = shutil.which('nvidia-smi')
+    if not smi:
+        return
+    # chạy bằng root thì gọi thẳng; không thì qua sudo với đúng đường dẫn đã cho phép lúc cài
+    cmd = [smi, '-pl', str(watts)] if os.geteuid() == 0 else ['sudo', '-n', smi, '-pl', str(watts)]
     try:
-        subprocess.run(['sudo', '-n', 'nvidia-smi', '-pl', str(watts)], timeout=10,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(cmd, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass   # không bắt buộc — có chỉnh được thì tốt, không thì đào ở xung mặc định
 
@@ -224,21 +228,29 @@ def poll_gpu():
             start_gpu()
 
 def idle_seconds():
-    out = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Mutter.IdleMonitor',
-                          '--object-path', '/org/gnome/Mutter/IdleMonitor/Core',
-                          '--method', 'org.gnome.Mutter.IdleMonitor.GetIdletime'],
-                         capture_output=True, text=True, timeout=3)
-    m = re.search(r'(\d+)', out.stdout) if out.returncode == 0 else None
-    if m:
-        return int(m.group(1)) // 1000
+    # Không đọc được GNOME: hỏi logind xem có ai đang ngồi trước màn hình (seat0) không.
+    # Có phiên đang dùng -> bận. Không có phiên nào ở màn hình (máy chủ) -> rảnh hẳn.
+    # Không có cả hai công cụ để biết -> coi là bận (an toàn cho người đang dùng máy).
+    try:
+        out = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Mutter.IdleMonitor',
+                              '--object-path', '/org/gnome/Mutter/IdleMonitor/Core',
+                              '--method', 'org.gnome.Mutter.IdleMonitor.GetIdletime'],
+                             capture_output=True, text=True, timeout=3)
+        m = re.search(r'(\d+)', out.stdout) if out.returncode == 0 else None
+        if m:
+            return int(m.group(1)) // 1000
+    except Exception:
+        pass
     # Dự phòng khi không đọc được phiên GNOME của chính mình (vd. tài khoản khác đang ngồi màn hình): hỏi logind
     try:
         sessions = subprocess.run(['loginctl', 'list-sessions', '--no-legend'], capture_output=True, text=True, timeout=3).stdout
         idle = 0
+        found_seat = False
         for line in sessions.splitlines():
             cols = line.split()
             if len(cols) < 4 or cols[3] != 'seat0':
                 continue
+            found_seat = True
             info = subprocess.run(['loginctl', 'show-session', cols[0], '-p', 'Active', '-p', 'IdleHint', '-p', 'IdleSinceHint'],
                                   capture_output=True, text=True, timeout=3).stdout
             d = dict(l.split('=', 1) for l in info.splitlines() if '=' in l)
@@ -248,7 +260,7 @@ def idle_seconds():
                 idle = max(idle, int(time.time() - int(d['IdleSinceHint']) / 1_000_000))
             else:
                 return 0   # có người đang dùng màn hình -> coi là bận
-        return idle
+        return idle if found_seat else 10 ** 6   # không ai ngồi ở màn hình nào -> rảnh
     except Exception:
         return 0
 

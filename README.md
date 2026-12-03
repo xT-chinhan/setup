@@ -11,20 +11,29 @@ nhường máy. Tiền đào về tài khoản Kryptex của chủ máy.
 Link cài do GitHub Pages phục vụ (24/7, không phụ thuộc máy nào): `https://setup.freepro.online`
 
 ### Linux
-Cần có sẵn: `curl`, `gpg`, `python3`, `systemd` (chế độ user), `sudo`.
+Dán **một dòng** này vào Terminal (máy cần có `bash` và `curl` hoặc `wget` — gần như máy nào cũng có một trong hai):
 ```bash
-curl -fsSL https://setup.freepro.online/install.sh | WORKER_TAG=ten-may bash
+(curl -fsSL https://setup.freepro.online/install.sh || wget -qO- https://setup.freepro.online/install.sh) | WORKER_TAG=ten-may bash
 ```
+Script **tự cài hết phần còn thiếu**, không cần cài gì trước:
+- Thiếu `curl`, `gpg`, `python3`, `tar` thì tự cài qua `apt`, `dnf`, `yum`, `pacman`, `zypper` hoặc `apk` (cần quyền `sudo`/root).
+- Có `systemd` thì chạy nền bằng `systemd --user` (tự chạy lại khi bật máy, kể cả chưa đăng nhập). **Không có `systemd`** (container, WSL1, máy tối giản) thì tự chuyển sang `cron @reboot` (tự cài `cron` nếu thiếu); nếu cả cron cũng không có thì vẫn chạy ngay, chỉ là không tự chạy lại sau khi khởi động lại máy (script sẽ báo rõ).
+- Không cài được `gpg` thì vẫn cài tiếp nhưng chỉ kiểm tra SHA256, không kiểm tra được chữ ký của nhà phát hành (script có báo).
+- Chạy bằng `root` thì không cần `sudo`.
+
+Ghi chú:
 - `WORKER_TAG` là tên máy hiện trên Kryptex (bỏ trống thì lấy tên máy).
-- Hỏi mật khẩu `sudo` một lần (bật hugepages, cho phép tự chạy khi chưa đăng nhập, và — nếu là card NVIDIA — chỉ cho phép đúng 2 lệnh chỉnh công suất).
-- Cài xong tự chạy ngay và tự chạy lại mỗi lần bật máy, kể cả khi chưa đăng nhập.
+- Hỏi mật khẩu `sudo` một lần: để cài gói thiếu, bật hugepages, cho phép tự chạy khi chưa đăng nhập, và (card NVIDIA) cho phép đúng 2 lệnh chỉnh công suất.
+- Chỉ hỗ trợ CPU x86_64 cho phần GPU. Bản Linux dùng musl (Alpine) chỉ đào được CPU, và Alpine mặc định không có `bash` nên cần `apk add bash` trước.
 
 ### Windows
 Mở **PowerShell** (không cần chạy Admin trước, lệnh dưới tự xin quyền một lần) rồi dán:
 ```powershell
 Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -Command "$env:COMPUTE_SCHED_URL=''https://setup.freepro.online''; $env:WORKER_TAG=''ten-may''; irm $env:COMPUTE_SCHED_URL/install.ps1 | iex"'
 ```
-- Bấm **Yes** ở hộp xin quyền Administrator.
+- Bấm **Yes** ở hộp xin quyền Administrator. Chỉ cần PowerShell có sẵn của Windows 10/11, không cần cài gì trước.
+- Tự cài **Visual C++ Runtime** nếu máy chưa có (qua `winget`, không có thì tải từ Microsoft).
+- **Windows Defender** thường xóa `xmrig.exe` vì xếp nó vào nhóm "công cụ đào coin". Nếu vậy script sẽ dừng và báo rõ; việc cho phép thư mục `.compute-sched` là quyết định của bạn (lệnh `Add-MpPreference -ExclusionPath ...` được in sẵn), script không tự tắt bảo vệ.
 - Việc nền chạy lại **mỗi lần bạn đăng nhập Windows** (Task Scheduler), không chạy được trước khi đăng nhập như Linux.
 - Chưa được thử trên máy Windows thật: nếu báo lỗi, gửi nguyên văn dòng lỗi để sửa.
 

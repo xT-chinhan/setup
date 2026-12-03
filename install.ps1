@@ -15,6 +15,23 @@ if (-not $isAdmin) {
 }
 
 Write-Host "== compute-sched: cài cho máy '$Tag', tài khoản Kryptex $KryptexUser"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# ---------- Tự cài gói chạy còn thiếu: Visual C++ Runtime (SRBMiner/xmrig cần trên Windows mới cài) ----------
+$vc = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction SilentlyContinue
+if (-not $vc -or $vc.Installed -ne 1) {
+    Write-Host "-- cài Visual C++ Runtime…"
+    try {
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget install --id Microsoft.VCRedist.2015+.x64 -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+        } else {
+            $vcExe = Join-Path $env:TEMP 'vc_redist.x64.exe'
+            Invoke-WebRequest 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $vcExe
+            Start-Process $vcExe -ArgumentList '/install','/quiet','/norestart' -Wait
+            Remove-Item $vcExe -Force -ErrorAction SilentlyContinue
+        }
+    } catch { Write-Host "   (không cài được Visual C++ Runtime tự động — nếu chương trình đào không chạy, hãy cài thủ công từ https://aka.ms/vs/17/release/vc_redist.x64.exe)" }
+}
 $Base = Join-Path $env:USERPROFILE '.compute-sched'
 $Bin = Join-Path $Base 'bin'
 $Data = Join-Path $Base 'data'
@@ -51,6 +68,15 @@ if (-not $xmrigExe) {
     }
     Expand-Archive -Path $zip -DestinationPath (Join-Path $Bin "xmrig-$ver") -Force
     Remove-Item -Recurse -Force $tmp
+    Start-Sleep -Seconds 4
+    if (-not (Get-ChildItem -Path $Bin -Recurse -Filter 'xmrig.exe' -File -ErrorAction SilentlyContinue)) {
+        Write-Host ""
+        Write-Host "xmrig.exe vừa giải nén xong đã biến mất — gần như chắc chắn Windows Defender (hoặc phần mềm diệt virus khác) đã cách ly nó,"
+        Write-Host "vì xmrig bị nhiều phần mềm diệt virus xếp vào nhóm 'công cụ đào coin'. Đây là việc bạn tự chủ ý cài trên máy của mình, nên"
+        Write-Host "quyết định cho phép hay không là của bạn. Nếu đồng ý, chạy lệnh sau trong PowerShell Admin rồi chạy lại bộ cài:"
+        Write-Host "   Add-MpPreference -ExclusionPath `"$Base`""
+        exit 1
+    }
 }
 
 # ---------- SRBMiner-MULTI (GPU, Pearl -> Kryptex) — luôn cài, tự dò card lúc chạy ----------
@@ -75,7 +101,13 @@ if (Test-Path $srbDir) {
     } else {
         Expand-Archive -Path $zip -DestinationPath $srbDir -Force
         Write-Host "   SRBMiner-MULTI $sver: MD5 khớp."
-        $gpuMinerOk = $true
+        Start-Sleep -Seconds 4
+        if (Get-ChildItem -Path $srbDir -Recurse -Filter 'SRBMiner-MULTI.exe' -File -ErrorAction SilentlyContinue) {
+            $gpuMinerOk = $true
+        } else {
+            Write-Host "   SRBMiner-MULTI.exe bị phần mềm diệt virus cách ly. Nếu muốn đào GPU: Add-MpPreference -ExclusionPath `"$Base`" rồi chạy lại bộ cài. CPU vẫn chạy bình thường."
+            Remove-Item -Recurse -Force $srbDir -ErrorAction SilentlyContinue
+        }
     }
     Remove-Item -Recurse -Force $tmp
 }
