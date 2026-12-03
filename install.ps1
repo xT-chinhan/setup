@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 
 $BaseUrl = $env:COMPUTE_SCHED_URL
-if (-not $BaseUrl) { Write-Host "Thiếu COMPUTE_SCHED_URL (địa chỉ nơi tải install.ps1). Dừng lại."; exit 1 }
+if (-not $BaseUrl) { $BaseUrl = 'https://setup.freepro.online' }
 $Tag = if ($env:WORKER_TAG) { $env:WORKER_TAG } else { $env:COMPUTERNAME }
 $KryptexUser = if ($env:KRYPTEX_USER) { $env:KRYPTEX_USER } else { 'krxYZDGZ8P' }
 

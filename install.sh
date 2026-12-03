@@ -6,7 +6,10 @@ set -euo pipefail
 BASE="$HOME/.compute-sched"
 KRYPTEX_USER="${KRYPTEX_USER:-krxYZDGZ8P}"
 TAG="${WORKER_TAG:-$(hostname -s)}"
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+# Chạy qua "curl | bash" thì không có file thật đi kèm -> tải các file còn lại từ chính nơi host.
+INSTALLER_BASE_URL="${INSTALLER_BASE_URL:-https://setup.freepro.online}"
+SRC=""
+if [ -f "${BASH_SOURCE[0]:-}" ]; then SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; fi
 
 echo "== compute-sched: cài cho máy '$TAG', tài khoản Kryptex $KRYPTEX_USER"
 mkdir -p "$BASE/bin" "$BASE/data"
